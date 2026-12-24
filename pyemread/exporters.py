@@ -1,0 +1,188 @@
+"""Unified dispatcher and open-format exporters (CSV, Parquet, GeoJSON) for ``pyemread``."""
+
+from __future__ import annotations
+
+import csv
+import json
+from pathlib import Path
+from typing import Any
+
+from .em_readers import PemSurvey, SdmSurvey, TemSurvey, read_pem, read_sdm, read_tem
+from .ip_readers import (
+    ElrecSurvey,
+    GddSurvey,
+    InvSection,
+    IpPseudosection,
+    read_elrec_dmp,
+    read_gdd,
+    read_inv_section,
+    read_ip,
+)
+
+EmIpDocument = TemSurvey | PemSurvey | SdmSurvey | ElrecSurvey | GddSurvey | IpPseudosection | InvSection
+
+
+def read_emip(path: str | Path) -> EmIpDocument:
+    """Auto-detect and parse an EM, IP, or MT ASCII survey file by extension / header."""
+    p = Path(path)
+    ext = p.suffix.lower()
+    if ext == ".tem":
+        return read_tem(p)
+    if ext == ".pem":
+        return read_pem(p)
+    if ext == ".sdm":
+        return read_sdm(p)
+    if ext == ".dmp":
+        return read_elrec_dmp(p)
+    if ext == ".gdd":
+        return read_gdd(p)
+    if ext == ".ip":
+        return read_ip(p)
+    if ext == ".inv":
+        return read_inv_section(p)
+    raise ValueError(f"Unsupported EM/IP/MT file extension {ext!r} for {p.name}")
+
+
+def to_rows(doc: EmIpDocument) -> list[dict[str, Any]]:
+    """Convert any decoded EM/IP/MT survey object into a flat list of tabular row dicts."""
+    if isinstance(doc, (TemSurvey, GddSurvey)):
+        return [dict(r) for r in doc.rows]
+    if isinstance(doc, PemSurvey):
+        rows: list[dict[str, Any]] = []
+        for s in doc.stations:
+            r: dict[str, Any] = {"station": s.station, "component": s.component}
+            for i, v in enumerate(s.channels):
+                r[f"ch_{i:02d}"] = v
+            rows.append(r)
+        return rows
+    if isinstance(doc, SdmSurvey):
+        rows = []
+        for b in doc.blocks:
+            r = {
+                "site": doc.site,
+                "frequency_hz": b.frequency_hz,
+                "bandwidth_hz": b.bandwidth_hz,
+                "stacks": b.stacks,
+                "harmonics": b.harmonics,
+            }
+            for i, v in enumerate(b.values):
+                r[f"m_{i:02d}"] = v
+            rows.append(r)
+        return rows
+    if isinstance(doc, ElrecSurvey):
+        rows = []
+        for rd in doc.readings:
+            r = {
+                "record_id": rd.record_id,
+                "timestamp": rd.timestamp,
+                "dipole": rd.dipole,
+                "array_type": rd.array_type,
+                "line": rd.line,
+                "xc": rd.xc,
+                "xp": rd.xp,
+                "spacing_d": rd.spacing_d,
+                "v_mv": rd.v_mv,
+                "sp_mv": rd.sp_mv,
+                "current_ma": rd.current_ma,
+                "rs_kohm": rd.rs_kohm,
+                "rho_ohm_m": rd.rho_ohm_m,
+                "chargeability_mv_v": rd.chargeability_mv_v,
+                "error_pct": rd.error_pct,
+            }
+            for i, v in enumerate(rd.windows_m, start=1):
+                r[f"M{i}"] = v
+            rows.append(r)
+        return rows
+    if isinstance(doc, IpPseudosection):
+        rows = []
+        for stn, filt, vals in zip(doc.stations, doc.filtered, doc.values, strict=True):
+            for n_lvl, v in zip(doc.n_levels, vals, strict=True):
+                if v is not None:
+                    rows.append({"line": doc.line, "station": stn, "n": n_lvl, "value": v, "filtered": filt})
+        return rows
+    if isinstance(doc, InvSection):
+        return [{"x": x, "z": z, "value": v} for x, z, v in doc.points]
+    raise TypeError(f"Unsupported document type: {type(doc).__name__}")
+
+
+def export_csv(doc: EmIpDocument, out_path: str | Path) -> Path:
+    """Export any decoded EM/IP/MT survey to a flat CSV table (zero dependencies)."""
+    rows = to_rows(doc)
+    path = Path(out_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not rows:
+        path.write_text("", encoding="utf-8")
+        return path
+    fieldnames = list(dict.fromkeys(k for r in rows for k in r))
+    with path.open("w", newline="", encoding="utf-8") as fh:
+        w = csv.DictWriter(fh, fieldnames=fieldnames)
+        w.writeheader()
+        for r in rows:
+            w.writerow({k: ("" if v is None else v) for k, v in r.items()})
+    return path
+
+
+def export_parquet(doc: EmIpDocument, out_path: str | Path) -> Path:
+    """Export any decoded EM/IP/MT survey to Apache Parquet (requires optional ``pyarrow``)."""
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    rows = to_rows(doc)
+    path = Path(out_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    table = pa.Table.from_pylist(rows)
+    pq.write_table(table, path)
+    return path
+
+
+def export_geojson(doc: TemSurvey | PemSurvey, out_path: str | Path) -> Path:
+    """Export geolocated ``.tem`` GPS stations or ``.pem`` transmitter loops & collars to GeoJSON."""
+    features: list[dict[str, Any]] = []
+    if isinstance(doc, PemSurvey):
+        if len(doc.loop_coords) >= 3:
+            ring = [[x, y, z] for x, y, z, _ in doc.loop_coords]
+            if ring[0] != ring[-1]:
+                ring.append(ring[0])
+            features.append(
+                {
+                    "type": "Feature",
+                    "properties": {
+                        "kind": "tx_loop",
+                        "project": doc.project,
+                        "loop": doc.loop_name,
+                        "peak_current_a": doc.peak_current_a,
+                    },
+                    "geometry": {"type": "Polygon", "coordinates": [ring]},
+                }
+            )
+        if doc.profile_coords:
+            x0, y0, z0, _, _ = doc.profile_coords[0]
+            features.append(
+                {
+                    "type": "Feature",
+                    "properties": {"kind": "collar_or_start", "line_or_hole": doc.line_or_hole, "n_stations": len(doc.stations)},
+                    "geometry": {"type": "Point", "coordinates": [x0, y0, z0]},
+                }
+            )
+    elif isinstance(doc, TemSurvey):
+        for r in doc.rows:
+            x = r.get("RX_GPS_EASTING") or r.get("EAST")
+            y = r.get("RX_GPS_NORTHING") or r.get("NORTH")
+            z = r.get("RX_GPS_ELEV") or r.get("RL")
+            if isinstance(x, (int, float)) and isinstance(y, (int, float)):
+                coords = [float(x), float(y), float(z)] if isinstance(z, (int, float)) else [float(x), float(y)]
+                features.append(
+                    {
+                        "type": "Feature",
+                        "properties": {"station": r.get("STN"), "line": r.get("LINE"), "reading": r.get("RDNG")},
+                        "geometry": {"type": "Point", "coordinates": coords},
+                    }
+                )
+    else:
+        raise TypeError("export_geojson supports geolocated TemSurvey and PemSurvey documents")
+
+    fc = {"type": "FeatureCollection", "name": doc.source_name, "features": features}
+    path = Path(out_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(fc, indent=2), encoding="utf-8")
+    return path

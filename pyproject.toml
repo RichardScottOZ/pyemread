@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pyemread"
+version = "0.1.0"
+description = "Clean-room, read-only pure-Python reader for ground/borehole EM, IP, and MT ASCII survey files (.tem, .pem, .sdm, .dmp, .ip, .gdd, .inv)"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.optional-dependencies]
+export = ["numpy", "pyarrow"]
+dev = ["pytest", "ruff"]
+
+[project.scripts]
+pyemread = "pyemread.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["pyemread*"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+ignore = ["E501"]
