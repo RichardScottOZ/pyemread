@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from .em_readers import PemSurvey, SdmSurvey, TemSurvey, read_pem, read_sdm, read_tem
+from .encom_ses import EncomSession, read_encom_ses
 from .ip_readers import (
     ElrecSurvey,
     GddSurvey,
@@ -21,7 +22,17 @@ from .ip_readers import (
     read_mimdas_cnv,
 )
 
-EmIpDocument = TemSurvey | PemSurvey | SdmSurvey | ElrecSurvey | GddSurvey | IpPseudosection | InvSection | MimdasCnvTimeSeries
+EmIpDocument = (
+    TemSurvey
+    | PemSurvey
+    | SdmSurvey
+    | ElrecSurvey
+    | GddSurvey
+    | IpPseudosection
+    | InvSection
+    | MimdasCnvTimeSeries
+    | EncomSession
+)
 
 
 def read_emip(path: str | Path) -> EmIpDocument:
@@ -44,6 +55,8 @@ def read_emip(path: str | Path) -> EmIpDocument:
         return read_inv_section(p)
     if ext == ".cnv":
         return read_mimdas_cnv(p)
+    if ext == ".ses":
+        return read_encom_ses(p)
     raise ValueError(f"Unsupported EM/IP/MT file extension {ext!r} for {p.name}")
 
 
@@ -119,6 +132,16 @@ def to_rows(doc: EmIpDocument) -> list[dict[str, Any]]:
             }
             for i, c in enumerate(doc.raw_counts)
         ]
+    if isinstance(doc, EncomSession):
+        rows = []
+        for ln in doc.lines:
+            n_s = ln.n_samples
+            for i in range(n_s):
+                row: dict[str, Any] = {"line": ln.name, "sample_idx": i}
+                for cname, ch in ln.channels.items():
+                    row[cname] = ch.values[i] if i < len(ch.values) else None
+                rows.append(row)
+        return rows
     raise TypeError(f"Unsupported document type: {type(doc).__name__}")
 
 
@@ -152,8 +175,8 @@ def export_parquet(doc: EmIpDocument, out_path: str | Path) -> Path:
     return path
 
 
-def export_geojson(doc: TemSurvey | PemSurvey, out_path: str | Path) -> Path:
-    """Export geolocated ``.tem`` GPS stations or ``.pem`` transmitter loops & collars to GeoJSON."""
+def export_geojson(doc: TemSurvey | PemSurvey | EncomSession, out_path: str | Path) -> Path:
+    """Export geolocated ``.tem`` GPS stations, ``.pem`` loops/collars, or Encom ``.ses`` loops & survey lines to GeoJSON."""
     features: list[dict[str, Any]] = []
     if isinstance(doc, PemSurvey):
         if len(doc.loop_coords) >= 3:
@@ -195,8 +218,44 @@ def export_geojson(doc: TemSurvey | PemSurvey, out_path: str | Path) -> Path:
                         "geometry": {"type": "Point", "coordinates": coords},
                     }
                 )
+    elif isinstance(doc, EncomSession):
+        for loop in doc.loops:
+            if len(loop.vertices) >= 3:
+                ring = [[vx, vy, vz] for vx, vy, vz in loop.vertices]
+                if ring[0] != ring[-1]:
+                    ring.append(ring[0])
+                features.append(
+                    {
+                        "type": "Feature",
+                        "properties": {
+                            "kind": "tx_loop",
+                            "name": loop.name,
+                            "units": loop.units,
+                            "tx_area": loop.tx_area,
+                            "rx_area": loop.rx_area,
+                        },
+                        "geometry": {"type": "Polygon", "coordinates": [ring]},
+                    }
+                )
+        for ln in doc.lines:
+            x_ch = next((ln.channels[k] for k in ln.channels if k.upper() in ("X", "EAST", "EASTING")), None)
+            y_ch = next((ln.channels[k] for k in ln.channels if k.upper() in ("Y", "NORTH", "NORTHING")), None)
+            if x_ch and y_ch:
+                coords = [
+                    [float(x), float(y)]
+                    for x, y in zip(x_ch.values, y_ch.values, strict=False)
+                    if x is not None and y is not None
+                ]
+                if len(coords) >= 2:
+                    features.append(
+                        {
+                            "type": "Feature",
+                            "properties": {"kind": "survey_line", "line": ln.name, "n_samples": len(coords)},
+                            "geometry": {"type": "LineString", "coordinates": coords},
+                        }
+                    )
     else:
-        raise TypeError("export_geojson supports geolocated TemSurvey and PemSurvey documents")
+        raise TypeError("export_geojson supports geolocated TemSurvey, PemSurvey, and EncomSession documents")
 
     fc = {"type": "FeatureCollection", "name": doc.source_name, "features": features}
     path = Path(out_path)

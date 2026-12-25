@@ -7,10 +7,11 @@ import sys
 from pathlib import Path
 
 from .em_readers import PemSurvey, SdmSurvey, TemSurvey
+from .encom_ses import EncomSession
 from .exporters import export_csv, export_geojson, export_parquet, read_emip, to_rows
 from .ip_readers import ElrecSurvey, GddSurvey, InvSection, IpPseudosection, MimdasCnvTimeSeries
 
-SUPPORTED_EXTS = {".tem", ".pem", ".sdm", ".dmp", ".gdd", ".ip", ".inv", ".cnv"}
+SUPPORTED_EXTS = {".tem", ".pem", ".sdm", ".dmp", ".gdd", ".ip", ".inv", ".cnv", ".ses"}
 
 
 def _discover(target: Path) -> list[Path]:
@@ -39,6 +40,11 @@ def _describe(doc: object) -> str:
             f"MIMDAS CNV job={doc.job_id!r} type={doc.event_type!r} event={doc.event_no} "
             f"dau={doc.dau_no} fs={doc.sample_rate_hz}Hz samples={doc.n_samples:,}"
         )
+    if isinstance(doc, EncomSession):
+        return (
+            f"Encom {doc.magic} v{doc.app_version} lines={len(doc.lines)} loops={len(doc.loops)} "
+            f"grids={len(doc.grids)} bodies={len(doc.bodies)} rem={doc.eof_remainder_bytes}B"
+        )
     return type(doc).__name__
 
 
@@ -65,8 +71,8 @@ def _cmd_convert(args: argparse.Namespace) -> int:
     elif ext == ".parquet":
         export_parquet(doc, out)
     elif ext == ".geojson":
-        if not isinstance(doc, (TemSurvey, PemSurvey)):
-            print("GeoJSON export is only supported for .tem and .pem files", file=sys.stderr)
+        if not isinstance(doc, (TemSurvey, PemSurvey, EncomSession)):
+            print("GeoJSON export is only supported for .tem, .pem, and .ses files", file=sys.stderr)
             return 1
         export_geojson(doc, out)
     else:

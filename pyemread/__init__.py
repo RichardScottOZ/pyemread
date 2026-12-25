@@ -1,4 +1,4 @@
-"""pyemread — Clean-room pure-Python reader for ground/borehole EM, IP, and MT ASCII survey formats."""
+"""pyemread — Clean-room pure-Python reader for ground/borehole EM, IP, MT, and Encom session formats."""
 
 from .em_readers import (
     PemStation,
@@ -9,6 +9,17 @@ from .em_readers import (
     read_pem,
     read_sdm,
     read_tem,
+)
+from .encom_ses import (
+    ENCOM_SES_HEADER_SIZE,
+    ENCOM_SES_MAGICS,
+    EncomBody,
+    EncomChannel,
+    EncomGrid,
+    EncomLine,
+    EncomLoop,
+    EncomSession,
+    read_encom_ses,
 )
 from .exporters import (
     EmIpDocument,
@@ -33,9 +44,17 @@ from .ip_readers import (
 )
 
 __all__ = [
+    "ENCOM_SES_HEADER_SIZE",
+    "ENCOM_SES_MAGICS",
     "ElrecReading",
     "ElrecSurvey",
     "EmIpDocument",
+    "EncomBody",
+    "EncomChannel",
+    "EncomGrid",
+    "EncomLine",
+    "EncomLoop",
+    "EncomSession",
     "GddSurvey",
     "InvSection",
     "IpPseudosection",
@@ -50,6 +69,7 @@ __all__ = [
     "export_parquet",
     "read_elrec_dmp",
     "read_emip",
+    "read_encom_ses",
     "read_gdd",
     "read_inv_section",
     "read_ip",
@@ -59,4 +79,4 @@ __all__ = [
     "read_tem",
     "to_rows",
 ]
-__version__ = "0.1.0"
+__version__ = "0.2.0"
