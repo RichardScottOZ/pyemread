@@ -24,6 +24,7 @@
 | **`.inv`** | 2D IP / Resistivity Section Grids | Grid spacing (`dx`, `dz`), array type, `(x, z, value)` points (`*` masked to `None`) |
 | **`.cnv`** | GRS MIMDAS (`DirtBurglar`) 3D IP / MT Time-Series | Pure-Python MATLAB v4 binary reader (`job_id`, `event_type`, `event_no`, `dau_no`, `rx_site`, `fs` Hz, `start`, `dau_cal`, raw int32 counts + calibrated Volts; note `scipy.io.loadmat` also reads `.cnv` and MATLAB v5 `.gph` natively) |
 | **`.ses`** | Encom EM Vision (`ETEM`) & ModelVision (`ETMV`) Binary Sessions | Pure-Python TLV container decoder (`0 B` tail on 16/16 public QC/SA files): survey lines & float32/float64 channels (verified `4.88e-5` exact vs paired `.tem` across 5,520 decay readings), EM time gates (`DELAY`/`WIDTH`), transmitter loop 3D polygons (`type=17`), embedded 2D `float32` grids (`type=21/22/23`, verified to 4 decimals vs header stats), and 3D EM plates / ModelVision bodies (`type=41/45`) |
+| **`.skb`** | SkyTEM Airborne TEM Raw Binary (`VERSION 1` & `VERSION 2`) | Pure-Python decoder for embedded `MOMENT INI` (per-moment `SIGNPATTERN`, `SAMPLEINDEX`, `SAMPLEFACTOR`, `SAMPLECENTERTIME`), `SCRIPT`, `MISC`, and `tag=0x01` OLE-timestamped `int16` transient matrices with automatic alternating-sign stacking, saturation masking (`±32767/32768`), and gate calibration (`0 B` tail on 4/4 NT GEMIS v1 files; verified on 3,081+ records across SA SARIG v2 flights) |
 
 ---
 

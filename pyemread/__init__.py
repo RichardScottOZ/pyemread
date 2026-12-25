@@ -42,6 +42,13 @@ from .ip_readers import (
     read_ip,
     read_mimdas_cnv,
 )
+from .skytem_skb import (
+    SkyTemGate,
+    SkyTemMoment,
+    SkyTemRecord,
+    SkyTemSurvey,
+    read_skytem_skb,
+)
 
 __all__ = [
     "ENCOM_SES_HEADER_SIZE",
@@ -63,6 +70,10 @@ __all__ = [
     "PemSurvey",
     "SdmFrequencyBlock",
     "SdmSurvey",
+    "SkyTemGate",
+    "SkyTemMoment",
+    "SkyTemRecord",
+    "SkyTemSurvey",
     "TemSurvey",
     "export_csv",
     "export_geojson",
@@ -76,7 +87,8 @@ __all__ = [
     "read_mimdas_cnv",
     "read_pem",
     "read_sdm",
+    "read_skytem_skb",
     "read_tem",
     "to_rows",
 ]
-__version__ = "0.2.0"
+__version__ = "0.3.0"

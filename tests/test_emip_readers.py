@@ -21,6 +21,7 @@ from pyemread import (
     read_mimdas_cnv,
     read_pem,
     read_sdm,
+    read_skytem_skb,
     read_tem,
 )
 from pyemread.cli import main as cli_main
@@ -309,3 +310,63 @@ def test_encom_ses_etem_and_etmv(tmp_path: Path) -> None:
     assert len(mv_ses.grids) == 1 and mv_ses.grids[0].name == "mag"
     assert mv_ses.grids[0].rows[0] == [-50.0, None, 10.0]
     assert mv_ses.grids[0].rows[1] == [-20.0, -10.0, 0.0]
+
+
+def test_skytem_skb_v1_and_v2(tmp_path: Path) -> None:
+    ini = (
+        "[VERSION]\r\nVERSION=1\r\n"
+        "[SOFTWAREID_2]\r\nHARDCHID=0\r\nMOMENTID=2\r\n"
+        "[MOMENTID_2]\r\nTXLOOPAREA=1257.6\r\nSIGNPATTERN=+1 -1\r\nFRONTGATETIME=10046E-6\r\n"
+        "[MOMENTID_2_SAMPLE_1]\r\nSAMPLEINDEX=1\r\nSAMPLEFACTOR=2.0E-3\r\nSAMPLECENTERTIME=5.4E-6\r\n"
+        "[MOMENTID_2_SAMPLE_2]\r\nSAMPLEINDEX=2\r\nSAMPLEFACTOR=1.0E-3\r\nSAMPLECENTERTIME=11.8E-6\r\n"
+        "[MOMENTID_2_SAMPLE_3]\r\nSAMPLEINDEX=3\r\nSAMPLEFACTOR=0.5E-3\r\nSAMPLECENTERTIME=18.1E-6\r\n"
+    ).encode("latin1")
+    script = b"VERSION=1\r\nSAVESOFTCH=2\r\n"
+    misc = b"MISC\r\n"
+    vstr = b"VERSION 1 "
+    # 4 transients (+1, -1, +1, -1) x 3 gates; gate 0 saturated on all rows, gate 1 = +1000, gate 2 = +200
+    rows = [
+        (-32768, 1000, 200),
+        (-32768, -1000, -200),
+        (32767, 1000, 200),
+        (-32768, -1000, -200),
+    ]
+    flat = [v for r in rows for v in r]
+    rec = (
+        bytes([1])
+        + struct.pack("<2d3I", 39460.970799, 39460.970829, 2, 4, 3)
+        + struct.pack(f"<{len(flat)}h", *flat)
+    )
+    blob = (
+        struct.pack("<2I", 1, len(vstr))
+        + vstr
+        + struct.pack("<I", len(ini)) + ini
+        + struct.pack("<I", len(script)) + script
+        + struct.pack("<I", len(misc)) + misc
+        + rec
+        + b"\x00"
+    )
+    skb_path = tmp_path / "test_skytem.skb"
+    skb_path.write_bytes(blob)
+
+    sv = read_skytem_skb(skb_path, include_raw=True)
+    assert sv.version == 1
+    assert sv.eof_sentinel_present is True
+    assert sv.eof_remainder_bytes == 0
+    assert sv.software_channels[2] == (0, 2)
+    assert len(sv.moments[2].gates) == 3
+    assert len(sv.records) == 1
+    r0 = sv.records[0]
+    assert r0.start_time.year == 2008
+    assert r0.stacked_counts[0] is None  # saturated masked
+    assert r0.stacked_counts[1] == pytest.approx(1000.0)
+    assert r0.stacked_counts[2] == pytest.approx(200.0)
+    assert r0.scaled_values[1] == pytest.approx(1.0)
+    assert r0.scaled_values[2] == pytest.approx(0.1)
+    assert r0.raw_counts is not None and len(r0.raw_counts) == 4
+
+    assert isinstance(read_emip(skb_path), type(sv))
+    assert cli_main(["info", str(skb_path)]) == 0
+    out_csv = tmp_path / "skytem.csv"
+    assert cli_main(["convert", str(skb_path), "-o", str(out_csv)]) == 0
+    assert len(out_csv.read_text(encoding="utf-8").splitlines()) == 2

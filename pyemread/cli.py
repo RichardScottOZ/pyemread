@@ -10,8 +10,9 @@ from .em_readers import PemSurvey, SdmSurvey, TemSurvey
 from .encom_ses import EncomSession
 from .exporters import export_csv, export_geojson, export_parquet, read_emip, to_rows
 from .ip_readers import ElrecSurvey, GddSurvey, InvSection, IpPseudosection, MimdasCnvTimeSeries
+from .skytem_skb import SkyTemSurvey
 
-SUPPORTED_EXTS = {".tem", ".pem", ".sdm", ".dmp", ".gdd", ".ip", ".inv", ".cnv", ".ses"}
+SUPPORTED_EXTS = {".tem", ".pem", ".sdm", ".dmp", ".gdd", ".ip", ".inv", ".cnv", ".ses", ".skb"}
 
 
 def _discover(target: Path) -> list[Path]:
@@ -44,6 +45,12 @@ def _describe(doc: object) -> str:
         return (
             f"Encom {doc.magic} v{doc.app_version} lines={len(doc.lines)} loops={len(doc.loops)} "
             f"grids={len(doc.grids)} bodies={len(doc.bodies)} rem={doc.eof_remainder_bytes}B"
+        )
+    if isinstance(doc, SkyTemSurvey):
+        chs = sorted({r.soft_ch_id for r in doc.records})
+        return (
+            f"SkyTEM SKB v{doc.version} recs={len(doc.records)} moments={sorted(doc.moments)} "
+            f"soft_chs={chs} eof_zero={doc.eof_sentinel_present} rem={doc.eof_remainder_bytes}B"
         )
     return type(doc).__name__
 

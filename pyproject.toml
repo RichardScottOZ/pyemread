@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pyemread"
-version = "0.2.0"
-description = "Clean-room, read-only pure-Python reader for ground/borehole EM, IP, MT, and Encom session files (.tem, .pem, .sdm, .dmp, .ip, .gdd, .inv, .cnv, .ses)"
+version = "0.3.0"
+description = "Clean-room, read-only pure-Python reader for EM, IP, MT, Encom .ses, and SkyTEM .skb survey files"
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.10"

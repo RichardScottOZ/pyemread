@@ -21,6 +21,7 @@ from .ip_readers import (
     read_ip,
     read_mimdas_cnv,
 )
+from .skytem_skb import SkyTemSurvey, read_skytem_skb
 
 EmIpDocument = (
     TemSurvey
@@ -32,6 +33,7 @@ EmIpDocument = (
     | InvSection
     | MimdasCnvTimeSeries
     | EncomSession
+    | SkyTemSurvey
 )
 
 
@@ -57,6 +59,8 @@ def read_emip(path: str | Path) -> EmIpDocument:
         return read_mimdas_cnv(p)
     if ext == ".ses":
         return read_encom_ses(p)
+    if ext == ".skb":
+        return read_skytem_skb(p)
     raise ValueError(f"Unsupported EM/IP/MT file extension {ext!r} for {p.name}")
 
 
@@ -141,6 +145,23 @@ def to_rows(doc: EmIpDocument) -> list[dict[str, Any]]:
                 for cname, ch in ln.channels.items():
                     row[cname] = ch.values[i] if i < len(ch.values) else None
                 rows.append(row)
+        return rows
+    if isinstance(doc, SkyTemSurvey):
+        rows = []
+        for rec in doc.records:
+            row = {
+                "record_index": rec.record_index,
+                "start_time": rec.start_time.isoformat(timespec="milliseconds"),
+                "end_time": rec.end_time.isoformat(timespec="milliseconds"),
+                "soft_ch_id": rec.soft_ch_id,
+                "hard_ch_id": rec.hard_ch_id,
+                "moment_id": rec.moment_id,
+                "n_transients": rec.n_transients,
+                "n_gates": rec.n_gates,
+            }
+            for gi, val in enumerate(rec.scaled_values, start=1):
+                row[f"g{gi:02d}"] = val
+            rows.append(row)
         return rows
     raise TypeError(f"Unsupported document type: {type(doc).__name__}")
 
