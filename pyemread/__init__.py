@@ -24,10 +24,12 @@ from .ip_readers import (
     GddSurvey,
     InvSection,
     IpPseudosection,
+    MimdasCnvTimeSeries,
     read_elrec_dmp,
     read_gdd,
     read_inv_section,
     read_ip,
+    read_mimdas_cnv,
 )
 
 __all__ = [
@@ -37,6 +39,7 @@ __all__ = [
     "GddSurvey",
     "InvSection",
     "IpPseudosection",
+    "MimdasCnvTimeSeries",
     "PemStation",
     "PemSurvey",
     "SdmFrequencyBlock",
@@ -50,6 +53,7 @@ __all__ = [
     "read_gdd",
     "read_inv_section",
     "read_ip",
+    "read_mimdas_cnv",
     "read_pem",
     "read_sdm",
     "read_tem",

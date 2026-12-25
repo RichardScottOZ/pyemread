@@ -8,9 +8,9 @@ from pathlib import Path
 
 from .em_readers import PemSurvey, SdmSurvey, TemSurvey
 from .exporters import export_csv, export_geojson, export_parquet, read_emip, to_rows
-from .ip_readers import ElrecSurvey, GddSurvey, InvSection, IpPseudosection
+from .ip_readers import ElrecSurvey, GddSurvey, InvSection, IpPseudosection, MimdasCnvTimeSeries
 
-SUPPORTED_EXTS = {".tem", ".pem", ".sdm", ".dmp", ".gdd", ".ip", ".inv"}
+SUPPORTED_EXTS = {".tem", ".pem", ".sdm", ".dmp", ".gdd", ".ip", ".inv", ".cnv"}
 
 
 def _discover(target: Path) -> list[Path]:
@@ -34,6 +34,11 @@ def _describe(doc: object) -> str:
         return f"IP Pseudosection line={doc.line!r} array={doc.array_type!r} stns={len(doc.stations)} n_levels={len(doc.n_levels)}"
     if isinstance(doc, InvSection):
         return f"2D INV section pts={len(doc.points)} dx={doc.dx} dz={doc.dz} array={doc.array_type!r}"
+    if isinstance(doc, MimdasCnvTimeSeries):
+        return (
+            f"MIMDAS CNV job={doc.job_id!r} type={doc.event_type!r} event={doc.event_no} "
+            f"dau={doc.dau_no} fs={doc.sample_rate_hz}Hz samples={doc.n_samples:,}"
+        )
     return type(doc).__name__
 
 

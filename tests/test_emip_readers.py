@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import struct
 from pathlib import Path
 
 import pytest
@@ -16,6 +17,7 @@ from pyemread import (
     read_gdd,
     read_inv_section,
     read_ip,
+    read_mimdas_cnv,
     read_pem,
     read_sdm,
     read_tem,
@@ -152,3 +154,43 @@ def test_all_dialects_and_exports(tmp_path: Path) -> None:
     assert len(fc["features"]) == 2
     assert cli_main(["info", str(pem_path)]) == 0
     assert cli_main(["convert", str(pem_path), "-o", str(tmp_path / "cli.csv")]) == 0
+
+
+def _mat4_entry(name: str, vals: list[float] | list[int] | str, *, mopt: int = 0) -> bytes:
+    nb = name.encode("latin1") + b"\x00"
+    if isinstance(vals, str):
+        payload = struct.pack(f"<{len(vals)}d", *(float(ord(c)) for c in vals))
+        return struct.pack("<5I", 1, 1, len(vals), 0, len(nb)) + nb + payload
+    if mopt == 20:
+        payload = struct.pack(f"<{len(vals)}i", *(int(v) for v in vals))
+        return struct.pack("<5I", 20, len(vals), 1, 0, len(nb)) + nb + payload
+    payload = struct.pack(f"<{len(vals)}d", *(float(v) for v in vals))
+    return struct.pack("<5I", 0, len(vals), 1, 0, len(nb)) + nb + payload
+
+
+def test_mimdas_cnv_reader(tmp_path: Path) -> None:
+    blob = (
+        _mat4_entry("job_id", "L2_32075N")
+        + _mat4_entry("event_type", "GNT")
+        + _mat4_entry("event_no", [56.0])
+        + _mat4_entry("dau_no", [9.0])
+        + _mat4_entry("fs", [3200.0])
+        + _mat4_entry("dau_cal", [0.001, 0.5])
+        + _mat4_entry("data", [100, -200, 300], mopt=20)
+    )
+    cnv_path = tmp_path / "00560009.cnv"
+    cnv_path.write_bytes(blob)
+
+    ts = read_mimdas_cnv(cnv_path)
+    assert ts.job_id == "L2_32075N"
+    assert ts.event_type == "GNT"
+    assert ts.event_no == 56 and ts.dau_no == 9
+    assert ts.sample_rate_hz == pytest.approx(3200.0)
+    assert ts.n_samples == 3
+    assert ts.calibrated_volts == pytest.approx([0.6, 0.3, 0.8])
+    assert ts.eof_remainder_bytes == 0
+    assert isinstance(read_emip(cnv_path), type(ts))
+    assert cli_main(["info", str(cnv_path)]) == 0
+    out_csv = tmp_path / "cnv.csv"
+    assert cli_main(["convert", str(cnv_path), "-o", str(out_csv)]) == 0
+    assert len(out_csv.read_text(encoding="utf-8").splitlines()) == 4

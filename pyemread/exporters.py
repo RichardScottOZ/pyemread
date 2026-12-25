@@ -13,17 +13,19 @@ from .ip_readers import (
     GddSurvey,
     InvSection,
     IpPseudosection,
+    MimdasCnvTimeSeries,
     read_elrec_dmp,
     read_gdd,
     read_inv_section,
     read_ip,
+    read_mimdas_cnv,
 )
 
-EmIpDocument = TemSurvey | PemSurvey | SdmSurvey | ElrecSurvey | GddSurvey | IpPseudosection | InvSection
+EmIpDocument = TemSurvey | PemSurvey | SdmSurvey | ElrecSurvey | GddSurvey | IpPseudosection | InvSection | MimdasCnvTimeSeries
 
 
 def read_emip(path: str | Path) -> EmIpDocument:
-    """Auto-detect and parse an EM, IP, or MT ASCII survey file by extension / header."""
+    """Auto-detect and parse an EM, IP, or MT survey file by extension / header."""
     p = Path(path)
     ext = p.suffix.lower()
     if ext == ".tem":
@@ -40,6 +42,8 @@ def read_emip(path: str | Path) -> EmIpDocument:
         return read_ip(p)
     if ext == ".inv":
         return read_inv_section(p)
+    if ext == ".cnv":
+        return read_mimdas_cnv(p)
     raise ValueError(f"Unsupported EM/IP/MT file extension {ext!r} for {p.name}")
 
 
@@ -102,6 +106,19 @@ def to_rows(doc: EmIpDocument) -> list[dict[str, Any]]:
         return rows
     if isinstance(doc, InvSection):
         return [{"x": x, "z": z, "value": v} for x, z, v in doc.points]
+    if isinstance(doc, MimdasCnvTimeSeries):
+        dt = (1.0 / doc.sample_rate_hz) if doc.sample_rate_hz else None
+        scale = doc.dau_cal[0] if len(doc.dau_cal) >= 1 else 1.0
+        offset = doc.dau_cal[1] if len(doc.dau_cal) >= 2 else 0.0
+        return [
+            {
+                "sample_idx": i,
+                "time_s": (i * dt if dt is not None else None),
+                "raw_count": c,
+                "volts": float(c) * scale + offset,
+            }
+            for i, c in enumerate(doc.raw_counts)
+        ]
     raise TypeError(f"Unsupported document type: {type(doc).__name__}")
 
 

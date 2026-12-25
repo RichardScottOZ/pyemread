@@ -1,17 +1,21 @@
-"""Clean-room parsers for ground Induced Polarization (IP) & Resistivity ASCII formats:
+"""Clean-room parsers for ground Induced Polarization (IP), Resistivity & MIMDAS formats:
 
 - IRIS Instruments ELREC ``.dmp`` receiver dumps (``read_elrec_dmp``)
 - Instrumentation GDD ``.gdd`` IP receiver dumps (``read_gdd``)
 - Geosoft / Abitibi IP pseudosection ``.ip`` files (``read_ip``)
 - 2D IP/resistivity inversion section ``.inv`` grids (``read_inv_section``)
+- GRS MIMDAS 3D IP / MT ``.cnv`` time-series files (MATLAB v4 binary, ``read_mimdas_cnv``)
 """
 
 from __future__ import annotations
 
+import array
 import math
 import re
+import struct
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 
 @dataclass(frozen=True)
@@ -91,6 +95,36 @@ class InvSection:
     dz: float | None
     array_type: str
     points: tuple[tuple[float, float, float | None], ...]  # (x, z, value)
+
+
+@dataclass(frozen=True)
+class MimdasCnvTimeSeries:
+    """Decoded GRS MIMDAS (``DirtBurglar``) 3D IP / MT ``.cnv`` time-series (MATLAB v4 binary)."""
+
+    source_name: str
+    job_id: str
+    event_type: str
+    event_no: int | None
+    dau_no: int | None
+    rx_site: str
+    sensor_id: str
+    sample_rate_hz: float | None
+    start_time: tuple[float, ...]
+    dau_cal: tuple[float, ...]  # (scale, offset) converting ADC counts to Volts
+    raw_counts: array.array
+    metadata: dict[str, Any]
+    eof_remainder_bytes: int = 0
+
+    @property
+    def n_samples(self) -> int:
+        return len(self.raw_counts)
+
+    @property
+    def calibrated_volts(self) -> list[float]:
+        """Return ``raw_counts`` scaled by ``dau_cal`` (``count * scale + offset``)."""
+        scale = self.dau_cal[0] if len(self.dau_cal) >= 1 else 1.0
+        offset = self.dau_cal[1] if len(self.dau_cal) >= 2 else 0.0
+        return [float(c) * scale + offset for c in self.raw_counts]
 
 
 def _float_or_none(tok: str) -> float | None:
@@ -347,3 +381,100 @@ def read_inv_section(source: str | Path, *, is_text: bool = False, source_name: 
                 points.append((x, z, _float_or_none(toks[2])))
 
     return InvSection(source_name=name, header=header, dx=dx, dz=dz, array_type=array_type, points=tuple(points))
+
+
+_MAT4_DTYPE: dict[int, tuple[str, int]] = {
+    0: ("d", 8),  # IEEE float64
+    1: ("f", 4),  # IEEE float32
+    2: ("i", 4),  # int32
+    3: ("h", 2),  # int16
+    4: ("H", 2),  # uint16
+    5: ("B", 1),  # uint8
+}
+
+
+def read_mimdas_cnv(source: str | Path | bytes, *, source_name: str | None = None) -> MimdasCnvTimeSeries:
+    """Read a GRS MIMDAS 3D IP / MT ``.cnv`` time-series file (MATLAB Level 4 binary).
+
+    Pure-Python zero-dependency MATLAB v4 reader; note ``scipy.io.loadmat()``
+    also reads these files natively.
+    """
+    if isinstance(source, (bytes, bytearray, memoryview)):
+        raw = bytes(source)
+        name = source_name or "<bytes>"
+    else:
+        p = Path(source)
+        raw = p.read_bytes()
+        name = source_name or p.name
+
+    pos = 0
+    n_bytes = len(raw)
+    matrices: dict[str, Any] = {}
+    raw_counts: array.array = array.array("d")
+
+    while pos + 20 <= n_bytes:
+        mopt, mrows, ncols, imagf, namlen = struct.unpack_from("<5I", raw, pos)
+        # Validate MOPT header (little-endian 0..59 or big-endian 1000..1059)
+        m_code = mopt // 1000
+        if m_code not in (0, 1) or namlen == 0 or namlen > 128 or pos + 20 + namlen > n_bytes:
+            break
+        p_code = (mopt // 10) % 10
+        t_code = mopt % 10
+        if p_code not in _MAT4_DTYPE or t_code not in (0, 1):
+            break
+        endian = "<" if m_code == 0 else ">"
+        fmt_ch, item_sz = _MAT4_DTYPE[p_code]
+        pos += 20
+        mname = raw[pos : pos + namlen].split(b"\x00", 1)[0].decode("latin1", errors="replace")
+        pos += namlen
+        count = mrows * ncols
+        byte_len = count * item_sz
+        if pos + byte_len * (2 if imagf else 1) > n_bytes:
+            raise ValueError(f"Truncated MATLAB v4 matrix {mname!r} in {name}")
+
+        if mname == "data" and t_code == 0 and endian == "<":
+            arr = array.array(fmt_ch)
+            arr.frombytes(raw[pos : pos + byte_len])
+            raw_counts = arr
+            matrices[mname] = f"<{fmt_ch}[{mrows}x{ncols}]>"
+        else:
+            vals = struct.unpack_from(f"{endian}{count}{fmt_ch}", raw, pos)
+            if t_code == 1:
+                matrices[mname] = "".join(chr(int(round(v))) for v in vals).rstrip("\x00")
+            elif count == 1:
+                matrices[mname] = vals[0]
+            else:
+                matrices[mname] = vals
+        pos += byte_len * (2 if imagf else 1)
+
+    if not matrices:
+        raise ValueError(f"No valid MATLAB v4 matrices found in {name}")
+
+    def _opt_int(val: Any) -> int | None:
+        return int(round(val)) if isinstance(val, (int, float)) and math.isfinite(val) else None
+
+    def _opt_float(val: Any) -> float | None:
+        return float(val) if isinstance(val, (int, float)) and math.isfinite(val) else None
+
+    def _tuple_floats(val: Any) -> tuple[float, ...]:
+        if isinstance(val, tuple):
+            return tuple(float(v) for v in val)
+        if isinstance(val, (int, float)):
+            return (float(val),)
+        return ()
+
+    return MimdasCnvTimeSeries(
+        source_name=name,
+        job_id=str(matrices.get("job_id", "")),
+        event_type=str(matrices.get("event_type", "")),
+        event_no=_opt_int(matrices.get("event_no")),
+        dau_no=_opt_int(matrices.get("dau_no")),
+        rx_site=str(matrices.get("rx_site", "")),
+        sensor_id=str(matrices.get("sensor_id", "")),
+        sample_rate_hz=_opt_float(matrices.get("fs")),
+        start_time=_tuple_floats(matrices.get("start")),
+        dau_cal=_tuple_floats(matrices.get("dau_cal")),
+        raw_counts=raw_counts,
+        metadata={k: v for k, v in matrices.items() if k != "data"},
+        eof_remainder_bytes=n_bytes - pos,
+    )

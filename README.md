@@ -22,6 +22,7 @@
 | **`.gdd`** | Instrumentation GDD IP Receiver | Receiver firmware/SN, project, delay & window timings, full multi-dipole tabular readings (`Tx1/2`, `Rx1/2`, `Rho`, `M`, `M1..M20`) |
 | **`.ip`** | Geosoft / Abitibi IP Pseudosections | Line/array/dipole/window headers + `(station, n_level, value, filtered)` table (`*` masked to `None`) |
 | **`.inv`** | 2D IP / Resistivity Section Grids | Grid spacing (`dx`, `dz`), array type, `(x, z, value)` points (`*` masked to `None`) |
+| **`.cnv`** | GRS MIMDAS (`DirtBurglar`) 3D IP / MT Time-Series | Pure-Python MATLAB v4 binary reader (`job_id`, `event_type`, `event_no`, `dau_no`, `rx_site`, `fs` Hz, `start`, `dau_cal`, raw int32 counts + calibrated Volts; note `scipy.io.loadmat` also reads `.cnv` and MATLAB v5 `.gph` natively) |
 
 ---
 
